@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "name": "hajimu_serial",
+  "version": "0.1.0",
+  "description": "シリアルポートの送受信",
+  "author": "HajimuProject開発チーム",
+  "language": "C++17",
+  "entry": "hajimu_serial.hjp",
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "dependencies": {},
+  "build": "make",
+  "repository": "https://github.com/ReoShiozawa/hajimu_serial"
+}
