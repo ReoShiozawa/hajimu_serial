@@ -1,19 +1,71 @@
 # hajimu_serial
 
-シリアルポートの送受信。9600/115200 bps、8N1。open は COM3 または /dev/ttyUSB0 等。send(port,文字列) は送信バイト数、receive(port,待機ミリ秒) は最大4096バイトの文字列。部分送信に注意し、最後に close(port)。例は無効なデバイスでのエラー確認。
+Serial I/O for Hajimu · [v0.2.1](https://github.com/ReoShiozawa/hajimu_serial/releases/tag/v0.2.1) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
-C++17 と make でビルド。失敗時は直後の `エラー()` / `last_error()` で確認してください。
+シリアル機器とUTF-8テキストまたはバイト配列を送受信します。
+
+## 導入
+
+[はじむ](https://github.com/ReoShiozawa/hajimu) v1.5.2 と最新の署名付き公式レジストリで確認しています。対象は macOS arm64、Ubuntu 24.04 x64、Windows x64 です。
+
+```sh
+# 新しいディレクトリでのみ初期化
+hajimu pkg init
+hajimu pkg add hajimu_serial
+hajimu pkg audit
+```
+
+既存プロジェクトは初期化せず、更新時は `hajimu pkg update hajimu_serial` を実行します。名前が見つからない場合は[公式一覧の更新と実行環境の準備](https://github.com/ReoShiozawa/hajimu/blob/main/docs/PACKAGE_MANAGEMENT_V2.md)を確認してください。
+
+追加のサードパーティーライブラリは不要です。Windowsでは公式本体に付属するランタイムを使用します。
+
+## 最初のプログラム
+
+ループバック専用の例です。接続先を確認し、実際のポート名に変更します。Windowsは COM3 など。短い読み書きでは残りを再試行してください。
+
+[examples/quickstart.jp](examples/quickstart.jp) をプロジェクト直下で `hajimu quickstart.jp` として実行します。
 
 ```jp
 取り込む "hajimu_serial" として P
-変数 port = P["open"]("invalid",9600)
-表示(P["last_error"]() != "")
+変数 port = P["開く"]("/dev/ttyUSB0", 9600)
+if is_null(port):
+    throw P["エラー"]()
+end
+表示(P["バイト送信"](port,[0,128,255]))
+表示(P["バイト受信"](port,2000))
+P["閉じる"](port)
 ```
 
-検証: `python3 stress.py serial /path/to/nihongo`。
+出力例：
 
-## バイナリ通信
+```text
+3
+[0, 128, 255]
+```
 
-バイト送信/send_bytes(port, [0, 128, 255]) は0～255の整数を1～1048576個受け取り、実際に送れたバイト数を返します。未送信分は呼び出し側で再送します。バイト受信/receive_bytes(port, 2000) は最大4096バイトの数値配列を返し、タイムアウトは空配列です。通信エラーはnullとlast_errorで判別します。1回の受信が1フレームとは限りません。
+## API
 
-文字受信はUTF-8です。文字の途中で分割されたときは残りを待機し、期限内にそろわなければ空文字を返し、次回に持ち越します。NULなど文字列にできない並びはエラーになりますが、残ったバイトは `receive_bytes` で欠落なく取得できます。
+日本語名と英語名は同じ関数です。引数の順序も共通です。
+
+| 日本語 | 英語と引数 |
+|---|---|
+| `開く` | `open(path, baud)` |
+| `送信` | `send(port, text)` |
+| `受信` | `receive(port, timeoutMs)` |
+| `閉じる` | `close(port)` |
+| `バイト送信` | `send_bytes(port, bytes)` |
+| `バイト受信` | `receive_bytes(port, timeoutMs)` |
+| `エラー` | `last_error()` |
+
+失敗時は次の操作の前に `P["エラー"]()` を確認してください。通常の戻り値が偽、空配列、0の場合と区別できます。制限とデータ形式は[技術資料](docs/usage.md)を参照してください。
+
+## 開発とテスト
+
+C++17、make、Python 3を使います。リポジトリ直下で実行してください。 macOSとLinuxの通信テストは疑似端末を使用します。
+
+```sh
+make
+python3 stress.py serial /path/to/nihongo
+```
+
+修正PRには、変更前に失敗して変更後に成功する最小の例を添えてください。[不具合報告](https://github.com/ReoShiozawa/hajimu_serial/issues/new)にはOS、はじむとパッケージの版、期待結果、実際の出力を記載し、認証情報や個人データは除いてください。

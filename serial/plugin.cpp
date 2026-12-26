@@ -1,4 +1,4 @@
-#define PACKAGE_VERSION "0.2.0"
+#define PACKAGE_VERSION "0.2.1"
 #include "common.hpp"
 #include <chrono>
 #ifdef _WIN32

@@ -1,0 +1,8 @@
+取り込む "hajimu_serial" として P
+変数 port = P["開く"]("/dev/ttyUSB0", 9600)
+if is_null(port):
+    throw P["エラー"]()
+end
+表示(P["バイト送信"](port,[0,128,255]))
+表示(P["バイト受信"](port,2000))
+P["閉じる"](port)
