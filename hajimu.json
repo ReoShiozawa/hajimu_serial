@@ -4,6 +4,7 @@
   "version": "0.2.1",
   "description": "シリアルポートの送受信",
   "author": "HajimuProject開発チーム",
+  "license": "MIT",
   "language": "C++17",
   "entry": "hajimu_serial.hjp",
   "platforms": [
