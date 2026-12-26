@@ -22,12 +22,27 @@ with tempfile.TemporaryDirectory() as tmp:
         resources.callback(os.close,slave)
         code=code.replace('P["open"]("invalid",9600)',f'P["open"]("{os.ttyname(slave)}",9600)')
         code=code.replace('表示(P["last_error"]() != "")','表示(P["send"](port,"hello")==5)\n表示(P["receive"](port,2000))\nP["send_bytes"](port,[0,256])\n表示(P["last_error"]() != "")\n表示(P["バイト送信"](port,[0,128,255,10]))\n表示(P["receive_bytes"](port,2000))\n表示(len(P["バイト受信"](port,10)))\n表示(P["close"](port))')
+        checks=[
+            'P["send"](port,"S")',
+            '表示(P["receive"](port,50)=="")',
+            'P["send"](port,"T")',
+            '表示(P["receive"](port,2000)=="日")',
+            'P["send"](port,"B")',
+            'P["receive"](port,2000)',
+            '表示(P["last_error"]() != "")',
+            '表示(P["receive_bytes"](port,0))',
+        ]
+        code=code.replace('表示(P["close"](port))','\n'.join(checks+['表示(P["close"](port))']))
         def peer():
             import select
             if select.select([master],[],[],5)[0] and os.read(master,5)==b"hello":
                 os.write(master,b"world")
                 if select.select([master],[],[],5)[0] and os.read(master,4)==bytes([0,128,255,10]):
                     os.write(master,bytes([255,0,128,13,10]))
+                    for signal,chunk in [(b"S","日".encode()[:1]),(b"T","日".encode()[1:]),(b"B",bytes([255,0]))]:
+                        if not select.select([master],[],[],5)[0] or os.read(master,1)!=signal:
+                            return
+                        os.write(master,chunk)
         threading.Thread(target=peer,daemon=True).start()
     if pkg=="browser":
         requests=[]
@@ -55,7 +70,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with resources:
         r=subprocess.run([exe,file],cwd=d,timeout=90,capture_output=True,encoding="utf-8")
     expected=(src/"expected.txt").read_text(encoding="utf-8").splitlines()
-    if pkg=="serial" and os.name!="nt": expected+=["world","真","4","[255, 0, 128, 13, 10]","0","真"]
+    if pkg=="serial" and os.name!="nt": expected+=["world","真","4","[255, 0, 128, 13, 10]","0","真","真","真","[255, 0]","真"]
     if pkg=="browser":
         assert requests[1]==("POST","/session/abc/url",{"url":"https://example.org/"})
         assert requests[3]==("POST","/session/abc/element",{"using":"css selector","value":"#q"})

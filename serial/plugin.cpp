@@ -1,7 +1,9 @@
 #define PACKAGE_VERSION "0.2.0"
 #include "common.hpp"
+#include <chrono>
 #ifdef _WIN32
 struct Port {
+    string pending;
     HANDLE handle=INVALID_HANDLE_VALUE;
     DCB old{};
     COMMTIMEOUTS timeouts{};
@@ -43,13 +45,13 @@ static Value sendRaw(Args a,const string& data){
     check(WriteFile(ports.get(a[0])->handle,data.data(),DWORD(data.size()),&count,nullptr),"送信失敗");
     return hajimu_number(count);
 }
-static string receiveRaw(Args a){
-    auto h=ports.get(a[0])->handle;
-    DWORD wait=integer(a[1],0,30000);
+static string readPort(Port& port,int waitMs,size_t capacity){
+    auto h=port.handle;
+    DWORD wait=static_cast<DWORD>(waitMs);
     COMMTIMEOUTS t{MAXDWORD,wait?MAXDWORD:0,wait,0,3000};
     char data[4096];
     DWORD count=0;
-    check(SetCommTimeouts(h,&t) && ReadFile(h,data,sizeof(data),&count,nullptr),"受信失敗");
+    check(SetCommTimeouts(h,&t) && ReadFile(h,data,static_cast<DWORD>(capacity),&count,nullptr),"受信失敗");
     return string(data,count);
 }
 #else
@@ -58,6 +60,7 @@ static string receiveRaw(Args a){
 #include <unistd.h>
 #include <poll.h>
 struct Port {
+    string pending;
     int fd=-1;
     termios old{};
     bool configured=false;
@@ -88,19 +91,65 @@ static Value sendRaw(Args a,const string& data){
     check(n>=0,"送信失敗");
     return hajimu_number(n);
 }
-static string receiveRaw(Args a){
-    pollfd p{ports.get(a[0])->fd,POLLIN,0};
-    int rc=poll(&p,1,integer(a[1],0,30000));
+static string readPort(Port& port,int waitMs,size_t capacity){
+    pollfd p{port.fd,POLLIN,0};
+    int rc=poll(&p,1,waitMs);
     check(rc>=0,"待機失敗");
     if(!rc) return "";
     char buf[4096];
-    auto n=read(p.fd,buf,sizeof(buf));
+    auto n=read(p.fd,buf,capacity);
     check(n>0,"受信失敗");
     return string(buf,n);
 }
 #endif
 static Value sendText(int,Args a){return sendRaw(a,str(a[1]));}
-static Value receive(int,Args a){return textValue(receiveRaw(a));}
+enum class TextState { complete, incomplete, invalid };
+struct TextPrefix { size_t length; TextState tail; };
+
+// シリアル受信には文字の境界がない。完全な文字のみを返し、残りは同じポートに保持。
+static TextPrefix utf8Prefix(const string& data){
+    for(size_t i=0;i<data.size();){
+        const unsigned char lead=data[i];
+        if(lead>0 && lead<0x80){++i; continue;}
+        const size_t width=lead>=0xc2 && lead<=0xdf ? 2 : lead>=0xe0 && lead<=0xef ? 3 :
+                           lead>=0xf0 && lead<=0xf4 ? 4 : 0;
+        if(!width) return {i,TextState::invalid};
+        for(size_t n=1;n<width;n++){
+            if(i+n==data.size()) return {i,TextState::incomplete};
+            const unsigned char c=data[i+n];
+            if((c&0xc0)!=0x80 || (n==1 && ((lead==0xe0 && c<0xa0) ||
+               (lead==0xed && c>0x9f) || (lead==0xf0 && c<0x90) || (lead==0xf4 && c>0x8f))))
+                return {i,TextState::invalid};
+        }
+        i+=width;
+    }
+    return {data.size(),TextState::complete};
+}
+
+static Value receive(int,Args a){
+    auto& port=*ports.get(a[0]);
+    int wait=integer(a[1],0,30000);
+    using namespace std::chrono;
+    auto deadline=steady_clock::now()+milliseconds(wait);
+    for(;;){
+        auto prefix=utf8Prefix(port.pending);
+        if(prefix.length){
+            auto result=textValue(port.pending.substr(0,prefix.length));
+            port.pending.erase(0,prefix.length);
+            return result;
+        }
+        check(prefix.tail!=TextState::invalid,"文字列にできないバイトです。バイト受信で取得してください");
+        auto chunk=readPort(port,wait,4096-port.pending.size());
+        if(chunk.empty()) return textValue("");
+        port.pending+=chunk;
+        wait=int(max<milliseconds::rep>(0,ceil<milliseconds>(deadline-steady_clock::now()).count()));
+        // 期限後もバッファを1回判定する。完成しなかった末尾は次回に持ち越す。
+        if(!wait){
+            auto afterRead=utf8Prefix(port.pending);
+            if(afterRead.tail==TextState::incomplete && !afterRead.length) return textValue("");
+        }
+    }
+}
 static Value sendBytes(int,Args a){
     int n=len(a[1]);
     check(n>0 && n<=1048576,"送信長は1～1048576バイトです");
@@ -111,7 +160,11 @@ static Value sendBytes(int,Args a){
     return sendRaw(a,data);
 }
 static Value receiveBytes(int,Args a){
-    auto data=receiveRaw(a);
+    auto& port=*ports.get(a[0]);
+    int wait=integer(a[1],0,30000);
+    string data;
+    if(port.pending.empty()) data=readPort(port,wait,4096);
+    else data.swap(port.pending);
     auto out=hajimu_array();
     for(unsigned char byte:data) hajimu_array_push(&out,hajimu_number(byte));
     return out;
