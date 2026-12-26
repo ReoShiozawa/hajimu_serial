@@ -1,3 +1,4 @@
+#define PACKAGE_VERSION "0.2.0"
 #include "common.hpp"
 #ifdef _WIN32
 struct Port {
@@ -37,20 +38,19 @@ static Value openPort(int,Args a){
     check(SetCommTimeouts(h,&t),"タイムアウト設定失敗");
     return ports.add(port);
 }
-static Value sendText(int,Args a){
-    string data=str(a[1]);
+static Value sendRaw(Args a,const string& data){
     DWORD count=0;
     check(WriteFile(ports.get(a[0])->handle,data.data(),DWORD(data.size()),&count,nullptr),"送信失敗");
     return hajimu_number(count);
 }
-static Value receive(int,Args a){
+static string receiveRaw(Args a){
     auto h=ports.get(a[0])->handle;
     DWORD wait=integer(a[1],0,30000);
     COMMTIMEOUTS t{MAXDWORD,wait?MAXDWORD:0,wait,0,3000};
     char data[4096];
     DWORD count=0;
     check(SetCommTimeouts(h,&t) && ReadFile(h,data,sizeof(data),&count,nullptr),"受信失敗");
-    return textValue(string(data,count));
+    return string(data,count);
 }
 #else
 #include <termios.h>
@@ -83,22 +83,38 @@ static Value openPort(int,Args a){
     port->configured=true;
     return ports.add(port);
 }
-static Value sendText(int,Args a){
-    string data=str(a[1]);
+static Value sendRaw(Args a,const string& data){
     auto n=write(ports.get(a[0])->fd,data.data(),data.size());
     check(n>=0,"送信失敗");
     return hajimu_number(n);
 }
-static Value receive(int,Args a){
+static string receiveRaw(Args a){
     pollfd p{ports.get(a[0])->fd,POLLIN,0};
     int rc=poll(&p,1,integer(a[1],0,30000));
     check(rc>=0,"待機失敗");
-    if(!rc) return textValue("");
+    if(!rc) return "";
     char buf[4096];
     auto n=read(p.fd,buf,sizeof(buf));
     check(n>0,"受信失敗");
-    return textValue(string(buf,n));
+    return string(buf,n);
 }
 #endif
+static Value sendText(int,Args a){return sendRaw(a,str(a[1]));}
+static Value receive(int,Args a){return textValue(receiveRaw(a));}
+static Value sendBytes(int,Args a){
+    int n=len(a[1]);
+    check(n>0 && n<=1048576,"送信長は1～1048576バイトです");
+    string data;
+    data.reserve(n);
+    // 全要素を確認してから一度だけ書き込む。不正な値で途中送信しない。
+    for(int i=0;i<n;i++) data.push_back(static_cast<char>(integer(at(a[1],i),0,255)));
+    return sendRaw(a,data);
+}
+static Value receiveBytes(int,Args a){
+    auto data=receiveRaw(a);
+    auto out=hajimu_array();
+    for(unsigned char byte:data) hajimu_array_push(&out,hajimu_number(byte));
+    return out;
+}
 static Value closePort(int,Args a){return ports.close(a[0]);}
-PLUGIN("hajimu_serial",API("開く","open",openPort,2),API("送信","send",sendText,2),API("受信","receive",receive,2),API("閉じる","close",closePort,1))
+PLUGIN("hajimu_serial",API("バイト送信","send_bytes",sendBytes,2),API("バイト受信","receive_bytes",receiveBytes,2),API("開く","open",openPort,2),API("送信","send",sendText,2),API("受信","receive",receive,2),API("閉じる","close",closePort,1))

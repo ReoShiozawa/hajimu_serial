@@ -21,11 +21,13 @@ with tempfile.TemporaryDirectory() as tmp:
         resources.callback(os.close,master)
         resources.callback(os.close,slave)
         code=code.replace('P["open"]("invalid",9600)',f'P["open"]("{os.ttyname(slave)}",9600)')
-        code=code.replace('表示(P["last_error"]() != "")','表示(P["send"](port,"hello")==5)\n表示(P["receive"](port,2000))\n表示(P["close"](port))')
+        code=code.replace('表示(P["last_error"]() != "")','表示(P["send"](port,"hello")==5)\n表示(P["receive"](port,2000))\nP["send_bytes"](port,[0,256])\n表示(P["last_error"]() != "")\n表示(P["バイト送信"](port,[0,128,255,10]))\n表示(P["receive_bytes"](port,2000))\n表示(len(P["バイト受信"](port,10)))\n表示(P["close"](port))')
         def peer():
             import select
             if select.select([master],[],[],5)[0] and os.read(master,5)==b"hello":
                 os.write(master,b"world")
+                if select.select([master],[],[],5)[0] and os.read(master,4)==bytes([0,128,255,10]):
+                    os.write(master,bytes([255,0,128,13,10]))
         threading.Thread(target=peer,daemon=True).start()
     if pkg=="browser":
         requests=[]
@@ -36,7 +38,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 value={"/session":{"sessionId":"abc"},"/session/abc/title":"Bridge",
                     "/session/abc/element":{"element-6066-11e4-a52e-4f735466cecf":"a.1"},
                     "/session/abc/element/a.1/text":"Hajimu"}.get(self.path)
-                self.send_response(200)
+                if self.command=="GET" and self.path=="/session/abc/url":
+                    value="https://example.org/"
+                missing=body and requests[-1][2].get("value")=="#late" and requests.count(requests[-1])==1
+                if missing: value={"error":"no such element"}
+                self.send_response(404 if missing else 200)
                 self.end_headers()
                 self.wfile.write(json.dumps({"value":value}).encode())
             do_GET=do_POST=do_DELETE=respond
@@ -49,12 +55,14 @@ with tempfile.TemporaryDirectory() as tmp:
     with resources:
         r=subprocess.run([exe,file],cwd=d,timeout=90,capture_output=True,encoding="utf-8")
     expected=(src/"expected.txt").read_text(encoding="utf-8").splitlines()
-    if pkg=="serial" and os.name!="nt": expected+=["world","真"]
+    if pkg=="serial" and os.name!="nt": expected+=["world","真","4","[255, 0, 128, 13, 10]","0","真"]
     if pkg=="browser":
         assert requests[1]==("POST","/session/abc/url",{"url":"https://example.org/"})
         assert requests[3]==("POST","/session/abc/element",{"using":"css selector","value":"#q"})
         assert requests[4]==("POST","/session/abc/element/a.1/value",{"text":"hello"})
         assert requests[6]==("POST","/session/abc/element/a.1/click",{})
+        assert sum(body is not None and body.get("value")=="#late" for _,_,body in requests)==2
+        assert ("POST","/session/abc/element/a.1/clear",{}) in requests
         assert requests[-1]==("DELETE","/session/abc",None)
     if pkg=="camera":
         assert (d/"shot.png").read_bytes().startswith(b"\x89PNG")
@@ -64,6 +72,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not list(d.glob(".hjp-*"))
     if r.returncode or r.stdout.splitlines()!=expected:
         raise RuntimeError((r.returncode,r.stdout[:600],r.stderr[:900],expected))
+    if pkg=="python":
+        file.write_text(file.read_text(encoding="utf-8").splitlines()[0]+"\nP[\"version\"]()\n表示(P[\"last_error\"]() != \"\")\n",encoding="utf-8")
+        bad=subprocess.run([exe,file],cwd=d,timeout=10,capture_output=True,encoding="utf-8",
+                           env=dict(os.environ,HAJIMU_PYTHON_LIBRARY="missing"))
+        assert bad.returncode==0 and bad.stdout.strip()=="真",bad
     if pkg=="zip":
         assert (d/"copy.bin").read_bytes()==payload
         with zipfile.ZipFile(d/"a.zip") as z:
