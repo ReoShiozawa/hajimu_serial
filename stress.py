@@ -68,8 +68,13 @@ P["close"](ctl)
                 while len(received)<len(expected):
                     received.extend(read(master,8192,deadline))
                 output=proc.communicate(timeout=3)[0].splitlines()
-                assert proc.returncode==0 and output==[
-                    "真","真","真","0",str(partial),"真",str(partial),"G",
+                # 0ms は書き込み禁止ではなく即時に1回試す。Linux の PTY は
+                # 最初のタイムアウト後に追加データを受け入れることがある。
+                assert proc.returncode==0 and len(output)==12,output
+                first=int(output[4])
+                assert 0<first<=partial,output
+                assert output==[
+                    "真","真","真","0",str(first),"真",str(partial),"G",
                     str(len(payload)),str(len(payload)),"4","真"],output
                 assert received==expected and not select.select([master],[],[],.05)[0]
                 print(f"PASS send_all: {partial}/{len(payload)} at {elapsed:.3f}s, resumed exactly")
