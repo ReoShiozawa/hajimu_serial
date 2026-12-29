@@ -1,6 +1,6 @@
 # hajimu_serial
 
-Serial I/O for Hajimu · [v0.2.1](https://github.com/ReoShiozawa/hajimu_serial/releases/tag/v0.2.1) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
+Serial I/O for Hajimu · [v0.3.0](https://github.com/ReoShiozawa/hajimu_serial/releases/tag/v0.3.0) · [API](#api) · [技術資料](docs/usage.md) · [変更履歴](CHANGELOG.md)
 
 シリアル機器とUTF-8テキストまたはバイト配列を送受信します。
 
@@ -54,7 +54,16 @@ P["閉じる"](port)
 | `受信` | `receive(port, timeoutMs)` |
 | `閉じる` | `close(port)` |
 | `バイト送信` | `send_bytes(port, bytes)` |
+| `全バイト送信` | `send_all(port, data, timeoutMs[, offset])` |
 | `バイト受信` | `receive_bytes(port, timeoutMs)` |
+| `行受信` | `read_line(port, timeoutMs)` |
+| `固定長受信` | `read_exact(port, n, timeoutMs)` |
+| `受信可能数` | `available(port)` |
+| `受信破棄` | `discard_input(port)` |
+| `デバイス一覧` | `list_devices()` |
+| `設定して開く` | `open_config(path, baud, parity, stops)` |
+| `接続中` | `is_connected(port)` |
+| `送信完了待機` | `wait_sent(port, timeoutMs)` |
 | `エラー` | `last_error()` |
 
 失敗時は次の操作の前に `P["エラー"]()` を確認してください。通常の戻り値が偽、空配列、0の場合と区別できます。制限とデータ形式は[技術資料](docs/usage.md)を参照してください。
@@ -65,7 +74,7 @@ C++17、make、Python 3を使います。リポジトリ直下で実行してく
 
 ```sh
 make
-python3 stress.py serial /path/to/nihongo
+make test HAJIMU=/path/to/nihongo
 ```
 
 修正PRには、変更前に失敗して変更後に成功する最小の例を添えてください。[不具合報告](https://github.com/ReoShiozawa/hajimu_serial/issues/new)にはOS、はじむとパッケージの版、期待結果、実際の出力を記載し、認証情報や個人データは除いてください。

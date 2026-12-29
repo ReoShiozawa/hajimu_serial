@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "name": "hajimu_serial",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "シリアルポートの送受信",
   "author": "HajimuProject開発チーム",
   "license": "MIT",
